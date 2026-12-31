@@ -1376,7 +1376,7 @@ else:
     for g, v in gtab.items():
         w = _idev.gw_words(v, xyw, P)
         tab_gw[g] = L0
-        tab[g] = tab[g] + [0] * (L0 - len(tab[g])) + w
+        tab[g] = list(tab[g]) + [0] * (L0 - len(tab[g])) + w
     L = max(len(t) for t in tab)
     tabarr = np.zeros((K * P, L), np.uint32)
     for g, t in enumerate(tab):
