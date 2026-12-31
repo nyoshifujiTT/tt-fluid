@@ -108,7 +108,7 @@ Other options:
   turns it off.
 - Everything after `--` goes to the underlying runner, `python -m ttfluid.device.run_mesh --help`.
 
-By default `run` uses cards `0..chips-1`. Set `TT_VISIBLE_DEVICES` to choose others.
+By default, a 2-chip run probes available pairs and selects the first connected pair; other chip counts default to `0..chips-1`. Set `TT_VISIBLE_DEVICES` to choose explicitly.
 
 ## Your own case
 
