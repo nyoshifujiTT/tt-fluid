@@ -75,7 +75,7 @@ ap.add_argument("--nsh", type=int, default=2, help="gateway shadow regions, shar
 ap.add_argument("--gw", type=int, default=1, help="halo gateways per chip pair: the receivers split among them by words, each gateway on its own link")
 ap.add_argument("--links", default="0,1,2", help="ethernet links of the halo gateways, gateway k of a pair on the k-th (the reduce uses --rlink)")
 ap.add_argument("--rlink", type=int, default=3, help="ethernet link of the cross-chip reductions (WH 3; a p300 board has links 0 and 1 only)")
-ap.add_argument("--red2", type=int, default=-1, help="two-stage reductions: -1 auto (K >= 8 or K * P > 1024), 0 off, 1 on")
+ap.add_argument("--red2", type=int, default=-1, help="two-stage reductions: -1 auto (K > 2 or K * P > 1024), 0 off, 1 on")
 ap.add_argument("--emuonly", action="store_true", help="CPU only: lower and emulate, print the last row")
 ap.add_argument("--devsim", action="store_true", help="with --emuonly: run the encoded streams through the protocol simulator "
                 "(ttfluid/resident/devsim.py, token depth 64) to catch a deadlock or a token count mismatch before the device does")
@@ -696,7 +696,7 @@ else:
         with ST("machine"):
             _own = placed(mesh) if a.layout == "rcb" else None
             _tiles = (2 if (a.tabstream and not a.tiles) else a.tiles)
-            m = Machine(prog, mesh, K * P, layout=a.layout, tiles=_tiles, chip_cores=P, red2=None if a.red2 < 0 else bool(a.red2), chip_line=CHIP_LINE,
+            m = Machine(prog, mesh, K * P, layout=a.layout, tiles=_tiles, chip_cores=P, red2=(K > 2) if a.red2 < 0 else bool(a.red2), chip_line=CHIP_LINE,
                         l1_vec=None if a.l1 in (None, "auto") else int(a.l1), fuse=a.fuse, redm=bool(a.redm), red2_joint=bool(a.red2_joint), sched=a.sched, hoist=bool(a.hoist),
                         joint_red=bool(a.jointred), fold1=bool(a.fold1), fusepart=bool(a.fusepart), gsplit=bool(a.gsplit), wplace=a.wplace,
                         bcast_run=bool(a.bcast), bgather=bool(a.bgather), bscal=bool(a.bscal), scratch_cap=a.cap, narrow=a.narrow,
@@ -1376,7 +1376,7 @@ else:
     for g, v in gtab.items():
         w = _idev.gw_words(v, xyw, P)
         tab_gw[g] = L0
-        tab[g] = tab[g] + [0] * (L0 - len(tab[g])) + w
+        tab[g] = list(tab[g]) + [0] * (L0 - len(tab[g])) + w
     L = max(len(t) for t in tab)
     tabarr = np.zeros((K * P, L), np.uint32)
     for g, t in enumerate(tab):

@@ -19,8 +19,10 @@ import io
 import json
 import os
 import re
+import itertools
 import runpy
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -186,6 +188,55 @@ def _mesh_descriptor(chips):
     d = Path(next(iter(spec.submodule_search_locations))) / "tt_metal" / "fabric" / "mesh_graph_descriptors" / name
     if d.is_file():
         os.environ["TT_MESH_GRAPH_DESC_PATH"] = str(d)
+
+
+def _tenstorrent_nodes():
+    out = []
+    for entry in Path("/sys/class/tenstorrent").glob("tenstorrent!*"):
+        try:
+            out.append(int(entry.name.rsplit("!", 1)[1]))
+        except (OSError, ValueError):
+            pass
+    return sorted(out)
+
+
+def _topology_error(exc):
+    text = str(exc)
+    return any(marker in text for marker in (
+        "requested_size <= system_size",
+        "could not fit in the discovered physical topology",
+        "Downgrading to mesh shape",
+    ))
+
+
+def _select_default_visible_devices(chips):
+    if chips != 2 or os.environ.get("TT_VISIBLE_DEVICES"):
+        os.environ.setdefault("TT_VISIBLE_DEVICES", ",".join(str(i) for i in range(chips)))
+        return
+    nodes = _tenstorrent_nodes()
+    if len(nodes) < 2:
+        os.environ.setdefault("TT_VISIBLE_DEVICES", ",".join(str(i) for i in range(chips)))
+        return
+    failures = []
+    for pair in itertools.combinations(nodes, 2):
+        selected = ",".join(str(i) for i in pair)
+        env = dict(os.environ, TT_VISIBLE_DEVICES=selected)
+        script = (
+            "import ttnn; "
+            "ttnn.set_fabric_config(ttnn.FabricConfig.FABRIC_1D); "
+            "mesh = ttnn.open_mesh_device(ttnn.MeshShape(1, 2)); "
+            "ttnn.close_mesh_device(mesh)"
+        )
+        proc = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True)
+        if proc.returncode == 0:
+            os.environ["TT_VISIBLE_DEVICES"] = selected
+            print(f"TT_VISIBLE_DEVICES auto-selected {selected}", file=sys.stderr)
+            return
+        output = (proc.stdout + proc.stderr).strip()
+        if not _topology_error(output):
+            raise RuntimeError(f"TT_VISIBLE_DEVICES={selected} failed: {output}")
+        failures.append(f"{selected}: {output[-2000:]}")
+    raise RuntimeError("no connected Blackhole pair found: " + " | ".join(failures))
 
 
 def _parse_emu_row_line(line):
@@ -802,7 +853,7 @@ def _handle_run_or_check(a, extra, ap, is_json):
     if a.cmd != "check":
         if resolved_arch.startswith("bh"):
             _mesh_descriptor(a.chips)
-        os.environ.setdefault("TT_VISIBLE_DEVICES", ",".join(str(i) for i in range(a.chips)))
+        _select_default_visible_devices(a.chips)
 
     runner = list(plan["runner_flags"])
     entry = _cache_entry(a, case, runner)
